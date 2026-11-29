@@ -1,16 +1,21 @@
-import { useEffect, useState } from "react";
-import axios from "axios";
 import CarCard from "./CarCard";
 import SearchBar from "./SearchBar";
-import type { Car } from "../models/Car";
 import { getCars } from "../services/carService";
 import { useCarUiStore } from "../store/useCarUiStore";
 import { useAuthStore } from "../store/useAuthStore";
+import { useQuery } from "@tanstack/react-query";
+import { queryKeys } from "../queries/queryKeys";
 
 export default function CarsList() {
-  const [cars, setCars] = useState<Car[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data: cars = [],
+    isPending,
+    isError,
+    error,
+  } = useQuery({
+    queryKey: queryKeys.cars,
+    queryFn: ({ signal }) => getCars(signal),
+  });
 
   const user = useAuthStore((state) => state.user);
   const searchTerm = useCarUiStore((state) => state.searchTerm);
@@ -23,39 +28,6 @@ export default function CarsList() {
   const favoriteCarIds = user ? (favoriteCarIdsByUser[user.id] ?? []) : [];
   const normalizedSearch = searchTerm.trim().toLowerCase();
 
-  useEffect(() => {
-    const controller = new AbortController();
-
-    async function loadCars() {
-      try {
-        setIsLoading(true);
-        setError(null);
-        const loadedCars = await getCars(controller.signal);
-        setCars(loadedCars);
-      } catch (caughtError) {
-        if (axios.isCancel(caughtError)) {
-          return;
-        }
-
-        if (caughtError instanceof Error) {
-          setError(caughtError.message);
-        } else {
-          setError("Wystąpił nieznany błąd.");
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    loadCars();
-
-    return () => {
-      controller.abort();
-    };
-  }, []);
-
   const visibleCars = cars.filter((car) => {
     const matchesSearch =
       car.brand.toLowerCase().includes(normalizedSearch) ||
@@ -67,35 +39,36 @@ export default function CarsList() {
     return matchesSearch && matchesFavorite;
   });
 
-  if (isLoading) {
+  if (isPending) {
     return <p>Ładowanie...</p>;
   }
 
-  if (error) {
-    return <p className="text-red-400">{error}</p>;
-  }
-
-  if (cars.length === 0) {
-    return <p>Nie znaleziono żadnych samochodów.</p>;
+  if (isError) {
+    return <p className="text-red-400">{error.message}</p>;
   }
 
   return (
     <div className="flex flex-col w-full p-4">
       <SearchBar />
-      <div className="grid grid-cols-6 gap-4 p-4 w-full">
-        {visibleCars.map((car) => (
-          <CarCard
-            key={car.id}
-            car={car}
-            isFavorite={favoriteCarIds.includes(car.id)}
-            onToggleFavorite={() => {
-              if (user) {
-                toggleFavorite(user.id, car.id);
-              }
-            }}
-          />
-        ))}
-      </div>
+
+      {visibleCars.length === 0 ? (
+        <p className="p-4">Nie znaleziono żadnych samochodów.</p>
+      ) : (
+        <div className="grid grid-cols-6 gap-4 p-4 w-full">
+          {visibleCars.map((car) => (
+            <CarCard
+              key={car.id}
+              car={car}
+              isFavorite={favoriteCarIds.includes(car.id)}
+              onToggleFavorite={() => {
+                if (user) {
+                  toggleFavorite(user.id, car.id);
+                }
+              }}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
